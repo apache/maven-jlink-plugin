@@ -26,6 +26,7 @@ jobs:
     name: Verify
     uses: apache/maven-gh-actions-shared/.github/workflows/maven-verify.yml@v5
     with:
+      jdk-ea: '28-ea'
       maven4-enabled: true
       # JDK 11 is the plugin's floor; Temurin 25 and later ship no jmods, which jlink needs (#675)
       jdk-matrix: '[ "11", "17", "21" ]'
