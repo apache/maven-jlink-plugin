@@ -30,6 +30,8 @@
   <url>http://maven.apache.org</url>
   <description>Test JLink accepts every CLI option that can be combined (see the unit tests for how each one maps to an argument).</description>
   <properties>
+    <!-- big wherever jlink accepts it; see the jdk22 profile -->
+    <it.endian>big</it.endian>
     <maven.compiler.source>1.9</maven.compiler.source>
     <maven.compiler.target>1.9</maven.compiler.target>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -60,7 +62,7 @@
         <configuration>
           <stripDebug>true</stripDebug>
           <bindServices>true</bindServices>
-          <endian>big</endian>
+          <endian>${it.endian}</endian>
           <ignoreSigningInformation>true</ignoreSigningInformation>
           <compress>2</compress>
           <noHeaderFiles>true</noHeaderFiles>
@@ -77,4 +79,16 @@
       </plugin>
     </plugins>
   </build>
+  <profiles>
+    <!-- Since JDK 22, jlink rejects an endian other than the target platform's (JDK-8304006): use the native one -->
+    <profile>
+      <id>jdk22</id>
+      <activation>
+        <jdk>[22,)</jdk>
+      </activation>
+      <properties>
+        <it.endian>${sun.cpu.endian}</it.endian>
+      </properties>
+    </profile>
+  </profiles>
 </project>
