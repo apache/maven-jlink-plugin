@@ -63,7 +63,7 @@
   </distributionManagement>
 
   <properties>
-    <groovy5Version>5.1.4</groovy5Version>
+    <groovy5Version>6.0.1</groovy5Version>
     <mavenVersion>3.9.16</mavenVersion>
     <javaVersion>11</javaVersion>
     <project.build.outputTimestamp>2026-03-09T18:54:07Z</project.build.outputTimestamp>
