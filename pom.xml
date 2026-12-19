@@ -84,6 +84,11 @@
       <scope>provided</scope>
     </dependency>
     <dependency>
+      <groupId>org.codehaus.plexus</groupId>
+      <artifactId>plexus-xml</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
       <groupId>org.apache.maven</groupId>
       <artifactId>maven-core</artifactId>
       <version>${mavenVersion}</version>
@@ -192,6 +197,8 @@
             <configuration>
               <failOnWarning>true</failOnWarning>
               <ignoredDependencies>org.junit.jupiter:junit-jupiter:*</ignoredDependencies>
+              <!-- Mockito loads Xpp3Dom from Maven API signatures; no bytecode reference. -->
+              <ignoredUnusedDeclaredDependencies>org.codehaus.plexus:plexus-xml</ignoredUnusedDeclaredDependencies>
             </configuration>
           </execution>
         </executions>
