@@ -90,5 +90,27 @@
         <it.endian>${sun.cpu.endian}</it.endian>
       </properties>
     </profile>
+    <!-- A JDK without packaged modules (JEP 493) cannot link jdk.jlink, which bindServices pulls in: limit the modules -->
+    <profile>
+      <id>no-jmods</id>
+      <activation>
+        <file>
+          <missing>${java.home}/jmods</missing>
+        </file>
+      </activation>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-jlink-plugin</artifactId>
+            <configuration>
+              <limitModules>
+                <limitModule>first.jar.module.info</limitModule>
+              </limitModules>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
   </profiles>
 </project>
