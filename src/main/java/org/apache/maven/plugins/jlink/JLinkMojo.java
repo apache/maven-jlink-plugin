@@ -41,6 +41,8 @@ import javax.inject.Inject;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
 import java.nio.file.attribute.FileTime;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -52,6 +54,7 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.NoSuchElementException;
 import java.util.Optional;
+import java.util.Properties;
 
 import org.apache.commons.io.FileUtils;
 import org.apache.maven.archiver.MavenArchiver;
@@ -524,7 +527,10 @@ public class JLinkMojo extends AbstractJLinkMojo {
             if (toolchain.isPresent()
                     && toolchain.orElseThrow(NoSuchElementException::new) instanceof JavaToolchainImpl) {
                 Toolchain toolchain1 = toolchain.orElseThrow(NoSuchElementException::new);
-                request.setJdkHome(new File(((JavaToolchainImpl) toolchain1).getJavaHome()));
+                File jdkHome = new File(((JavaToolchainImpl) toolchain1).getJavaHome());
+                request.setJdkHome(jdkHome);
+                // jlink reads multi-release jars for its own release, not for the one of the JDK running Maven
+                getJdkRelease(jdkHome).ifPresent(request::setTargetRelease);
             }
 
             ResolvePathsResult<File> resolvePathsResult = locationManager.resolvePaths(request);
@@ -587,6 +593,22 @@ public class JLinkMojo extends AbstractJLinkMojo {
         }
 
         return modulepathElements;
+    }
+
+    /**
+     * The release of the JDK at {@code jdkHome}, as recorded in its {@code release} file.
+     */
+    private static Optional<JavaVersion> getJdkRelease(File jdkHome) throws IOException {
+        File releaseFile = new File(jdkHome, "release");
+        if (!releaseFile.isFile()) {
+            return Optional.empty();
+        }
+        Properties release = new Properties();
+        try (InputStream in = Files.newInputStream(releaseFile.toPath())) {
+            release.load(in);
+        }
+        return Optional.ofNullable(release.getProperty("JAVA_VERSION"))
+                .map(version -> JavaVersion.parse(version.replace("\"", "")));
     }
 
     private boolean projectHasAlreadySetAnArtifact() {
