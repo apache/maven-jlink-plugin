@@ -67,6 +67,8 @@
     <mavenVersion>3.9.16</mavenVersion>
     <javaVersion>11</javaVersion>
     <project.build.outputTimestamp>2026-03-09T18:54:07Z</project.build.outputTimestamp>
+    <!-- each IT forks its own Maven; override with -Dinvoker.parallelThreads=N -->
+    <invoker.parallelThreads>0.75C</invoker.parallelThreads>
   </properties>
 
   <dependencies>
@@ -237,6 +239,7 @@
             <groupId>org.apache.maven.plugins</groupId>
             <artifactId>maven-invoker-plugin</artifactId>
             <configuration>
+              <mavenOpts>-XX:TieredStopAtLevel=1 -XX:+UseSerialGC</mavenOpts>
               <environmentVariables>
                 <!--
                   ! Prevent reading the .mavenrc or maven_pre.bat on Windows
