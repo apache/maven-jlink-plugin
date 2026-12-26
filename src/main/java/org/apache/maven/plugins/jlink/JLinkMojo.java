@@ -756,7 +756,7 @@ public class JLinkMojo extends AbstractJLinkMojo {
         if (pathsOfModules != null && !pathsOfModules.isEmpty()) {
             // @formatter:off
             jlinkArgs.add("--module-path");
-            jlinkArgs.add(String.join(File.pathSeparator, pathsOfModules).replace("\\", "\\\\"));
+            jlinkArgs.add(String.join(File.pathSeparator, pathsOfModules));
             // @formatter:off
         }
 
@@ -779,7 +779,7 @@ public class JLinkMojo extends AbstractJLinkMojo {
             // This must be name of the module and *NOT* the name of the
             // file! Can we somehow pre check this information to fail early?
             String sb = String.join(",", modulesToAdd);
-            jlinkArgs.add(sb.replace("\\", "\\\\"));
+            jlinkArgs.add(sb);
         }
 
         if (hasIncludeLocales()) {
@@ -793,7 +793,7 @@ public class JLinkMojo extends AbstractJLinkMojo {
         if (pluginModulePath != null) {
             jlinkArgs.add("--plugin-module-path");
             StringBuilder sb = convertSeparatedModulePathToPlatformSeparatedModulePath(pluginModulePath);
-            jlinkArgs.add(sb.toString().replace("\\", "\\\\"));
+            jlinkArgs.add(sb.toString());
         }
 
         if (buildDirectory != null) {

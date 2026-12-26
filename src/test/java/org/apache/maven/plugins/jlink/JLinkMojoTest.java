@@ -20,6 +20,7 @@ package org.apache.maven.plugins.jlink;
 
 import java.io.File;
 import java.lang.reflect.Field;
+import java.nio.file.Path;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -29,10 +30,12 @@ import org.apache.maven.artifact.Artifact;
 import org.apache.maven.artifact.DefaultArtifact;
 import org.apache.maven.artifact.handler.DefaultArtifactHandler;
 import org.apache.maven.artifact.versioning.VersionRange;
+import org.apache.maven.plugin.MojoExecutionException;
+import org.apache.maven.plugin.logging.Log;
 import org.apache.maven.project.MavenProject;
 import org.apache.maven.project.MavenProjectHelper;
 import org.apache.maven.shared.filtering.MavenResourcesFiltering;
-import org.apache.maven.shared.utils.cli.Commandline;
+import org.apache.maven.toolchain.Toolchain;
 import org.apache.maven.toolchain.ToolchainManager;
 import org.codehaus.plexus.languages.java.jpms.JavaModuleDescriptor;
 import org.codehaus.plexus.languages.java.jpms.LocationManager;
@@ -40,22 +43,19 @@ import org.codehaus.plexus.languages.java.jpms.ResolvePathsRequest;
 import org.codehaus.plexus.languages.java.jpms.ResolvePathsResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.DisabledOnOs;
-import org.junit.jupiter.api.condition.EnabledOnOs;
-import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.api.parallel.Isolated;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-@Isolated("Temporarily changes os.name for Windows command construction")
 @ExtendWith(MockitoExtension.class)
 class JLinkMojoTest {
 
@@ -82,68 +82,66 @@ class JLinkMojoTest {
     }
 
     @Test
-    void doubleQuoteEveryArgument() throws Exception {
-        // when
-        List<String> jlinkArgs = mojo.createJlinkArgs(List.of(), List.of());
-
-        // then
-        assertThat(jlinkArgs).noneMatch(arg -> arg.trim().isBlank());
+    void emptyModuleListsDoNotAddBlankArguments() throws Exception {
+        assertThat(mojo.createJlinkArgs(List.of(), List.of())).noneMatch(String::isBlank);
     }
 
-    @DisabledOnOs(OS.WINDOWS)
     @Test
-    void singleQuotesShellCommandUnix() throws Exception {
-        // when
-        List<String> jlinkArgs = mojo.createJlinkArgs(List.of("foo", "bar"), List.of("mvn", "jlink"));
-        Commandline cmdLine = JLinkExecutor.createJLinkCommandLine(new File("/path/to/jlink"), jlinkArgs);
+    void modulePathPreservesSpacesAndBackslashes() throws Exception {
+        String first = "C:\\Program Files\\jdk\\jmods";
+        String second = "D:\\other modules";
+        List<String> args = mojo.createJlinkArgs(List.of(first, second), List.of("mvn", "jlink"));
 
-        // then
-        assertThat(cmdLine.toString())
-                .isEqualTo(
-                        "/bin/sh -c '/path/to/jlink \"--strip-debug\" \"--module-path\" \"foo:bar\" \"--add-modules\" \"mvn,jlink\"'");
-    }
-
-    @EnabledOnOs(OS.WINDOWS)
-    @Test
-    void singleQuotesShellCommandWindows() throws Exception {
-        // when
-        List<String> jlinkArgs = mojo.createJlinkArgs(List.of("foo", "bar"), List.of("mvn", "jlink"));
-        File executable = new File("/path/to/jlink");
-        Commandline cmdLine = JLinkExecutor.createJLinkCommandLine(executable, jlinkArgs);
-
-        // then
-        assertThat(cmdLine.toString()).startsWith("cmd.exe ");
-        assertThat(cmdLine.toString()).doesNotContain("/C \"\"");
-        assertThat(cmdLine.getShell().getShellCommandLine(cmdLine.getArguments()))
+        assertThat(args)
                 .containsExactly(
-                        "cmd.exe",
-                        "/X",
-                        "/C",
-                        "\"" + executable.getAbsolutePath()
-                                + "\" \"--strip-debug\" \"--module-path\" \"foo;bar\" \"--add-modules\" \"mvn,jlink\"");
+                        "--strip-debug",
+                        "--module-path",
+                        first + File.pathSeparator + second,
+                        "--add-modules",
+                        "mvn,jlink");
     }
 
     @Test
-    void windowsCommandConstructionPreservesPathsWithSpaces() {
-        String originalOsName = System.getProperty("os.name");
-        try {
-            System.setProperty("os.name", "Windows 11");
-            File executable = new File("Program Files/jdk/bin/jlink.exe");
-            Commandline cmdLine = JLinkExecutor.createJLinkCommandLine(
-                    executable, List.of("--module-path", "module path;other path", "--add-modules", "mvn,jlink"));
+    void toolchainPassesArgumentsWithoutShellExpansion() throws Exception {
+        Log log = mock(Log.class);
+        JLinkExecutor executor = javaExecutor(log);
+        String value = "C:\\Program Files\\jdk & $HOME %PATH% 'test'";
 
-            assertThat(cmdLine.getShell().getShellCommandLine(cmdLine.getArguments()))
-                    .containsExactly(
-                            "cmd.exe",
-                            "/X",
-                            "/C",
-                            "\"" + executable.getAbsolutePath()
-                                    + "\" \"--module-path\" \"module path;other path\" \"--add-modules\" \"mvn,jlink\"");
-        } finally {
-            if (originalOsName == null) {
-                System.clearProperty("os.name");
-            } else {
-                System.setProperty("os.name", originalOsName);
+        assertThat(executor.executeJlink(probeArguments(value))).isZero();
+        verify(log).info(value);
+        verify(log).warn("diagnostic");
+    }
+
+    @Test
+    void toolchainPreservesOutputOnFailure() throws Exception {
+        Log log = mock(Log.class);
+        JLinkExecutor executor = javaExecutor(log);
+
+        assertThatThrownBy(() -> executor.executeJlink(probeArguments("fail")))
+                .isInstanceOf(MojoExecutionException.class)
+                .hasMessageContaining("Exit code: 7")
+                .hasMessageContaining("diagnostic");
+        verify(log).error("fail");
+    }
+
+    private static JLinkExecutor javaExecutor(Log log) {
+        Toolchain toolchain = mock(Toolchain.class);
+        String java = ProcessHandle.current().info().command().orElseThrow();
+        when(toolchain.findTool("jlink")).thenReturn(java);
+        return new JLinkExecutor(toolchain, log);
+    }
+
+    private static List<String> probeArguments(String value) throws Exception {
+        Path classes = Path.of(ArgumentProbe.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        return List.of("-cp", classes.toString(), ArgumentProbe.class.getName(), value);
+    }
+
+    public static class ArgumentProbe {
+        public static void main(String[] args) {
+            System.out.println(args[0]);
+            System.err.println("diagnostic");
+            if ("fail".equals(args[0])) {
+                System.exit(7);
             }
         }
     }
