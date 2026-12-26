@@ -132,7 +132,11 @@ class JLinkMojoTest {
     }
 
     private static List<String> probeArguments(String value) throws Exception {
-        Path classes = Path.of(ArgumentProbe.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        Path classes = Path.of(ArgumentProbe.class
+                .getProtectionDomain()
+                .getCodeSource()
+                .getLocation()
+                .toURI());
         return List.of("-cp", classes.toString(), ArgumentProbe.class.getName(), value);
     }
 
