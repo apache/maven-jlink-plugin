@@ -103,6 +103,16 @@ public class JLinkMojo extends AbstractJLinkMojo {
     private Map<String, String> jdkToolchain;
 
     /**
+     * Additional arguments passed to jlink in order.
+     * Each list entry is a separate command-line argument.
+     * Availability of jlink plugins depends on the selected JDK.
+     *
+     * @since 3.3.0
+     */
+    @Parameter
+    private List<String> otherArgs;
+
+    /**
      * This is intended to strip debug information out. The command line equivalent of <code>jlink</code> is:
      * <code>-G, --strip-debug</code> strip debug information.
      */
@@ -712,6 +722,10 @@ public class JLinkMojo extends AbstractJLinkMojo {
     protected List<String> createJlinkArgs(Collection<String> pathsOfModules, Collection<String> modulesToAdd)
             throws MojoExecutionException {
         List<String> jlinkArgs = new ArrayList<>();
+
+        if (otherArgs != null) {
+            jlinkArgs.addAll(otherArgs);
+        }
 
         if (stripDebug) {
             jlinkArgs.add("--strip-debug");
