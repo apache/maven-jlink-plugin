@@ -65,6 +65,14 @@ class JLinkMojoArgumentsTest {
     }
 
     @Test
+    void otherArgsArePassedInOrder() throws Exception {
+        set("otherArgs", List.of("--order-resources", "glob:**", "--generate-cds-archive"));
+
+        assertThat(mojo.createJlinkArgs(List.of(), List.of()))
+                .startsWith("--order-resources", "glob:**", "--generate-cds-archive");
+    }
+
+    @Test
     void stripDebug() throws Exception {
         set("stripDebug", true);
         assertThat(args()).containsExactly("--strip-debug");
