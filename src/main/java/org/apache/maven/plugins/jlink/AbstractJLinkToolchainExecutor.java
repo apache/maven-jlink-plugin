@@ -38,16 +38,17 @@ package org.apache.maven.plugins.jlink;
  */
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.charset.Charset;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Optional;
-import java.util.stream.Collectors;
 
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.logging.Log;
-import org.apache.maven.shared.utils.cli.CommandLineException;
-import org.apache.maven.shared.utils.cli.CommandLineUtils;
-import org.apache.maven.shared.utils.cli.Commandline;
 import org.apache.maven.toolchain.Toolchain;
 
 abstract class AbstractJLinkToolchainExecutor extends AbstractJLinkExecutor {
@@ -71,9 +72,10 @@ abstract class AbstractJLinkToolchainExecutor extends AbstractJLinkExecutor {
     public int executeJlink(List<String> jlinkArgs) throws MojoExecutionException {
         File jlinkExecutable = getJlinkExecutable();
         getLog().info("Toolchain in maven-jlink-plugin: jlink [ " + jlinkExecutable + " ]");
-        Commandline cmd = createJLinkCommandLine(jlinkExecutable, jlinkArgs);
-
-        return executeCommand(cmd);
+        List<String> command = new ArrayList<>(jlinkArgs.size() + 1);
+        command.add(jlinkExecutable.getAbsolutePath());
+        command.addAll(jlinkArgs);
+        return executeCommand(command);
     }
 
     private File getJlinkExecutable() {
@@ -95,18 +97,6 @@ abstract class AbstractJLinkToolchainExecutor extends AbstractJLinkExecutor {
         getLog().debug(" jmodsFolder: " + jmodsFolder.getAbsolutePath());
 
         return Optional.of(jmodsFolder);
-    }
-
-    static Commandline createJLinkCommandLine(File jlinkExecutable, List<String> jlinkArgs) {
-        Commandline cmd = new Commandline();
-        // Don't quote every argument with single quote, but instead quote them with double quotes
-        // and enclose all of them with single quotes to then be passed to the shell command as
-        // /bin/sh -c '<all arguments, each one quoted with double quotes>'
-        cmd.getShell().setQuotedArgumentsEnabled(false);
-
-        String jlinkArgsStr = jlinkArgs.stream().map(arg -> "\"" + arg + "\"").collect(Collectors.joining(" "));
-        cmd.setExecutable(jlinkExecutable.getAbsolutePath() + " " + jlinkArgsStr);
-        return cmd;
     }
 
     private String getJLinkExecutable() {
@@ -147,51 +137,59 @@ abstract class AbstractJLinkToolchainExecutor extends AbstractJLinkExecutor {
         return jLinkExe.getAbsolutePath();
     }
 
-    private int executeCommand(Commandline cmd) throws MojoExecutionException {
+    private int executeCommand(List<String> command) throws MojoExecutionException {
         if (getLog().isDebugEnabled()) {
-            // no quoted arguments ???
-            getLog().debug(CommandLineUtils.toString(cmd.getCommandline()));
+            getLog().debug(command.toString());
         }
 
-        CommandLineUtils.StringStreamConsumer err = new CommandLineUtils.StringStreamConsumer();
-        CommandLineUtils.StringStreamConsumer out = new CommandLineUtils.StringStreamConsumer();
+        // Keep both streams separate without making the child wait for a full pipe to drain.
+        Path stdout = null;
+        Path stderr = null;
         try {
-            int exitCode = CommandLineUtils.executeCommandLine(cmd, out, err);
+            stdout = Files.createTempFile("maven-jlink-", ".out");
+            stderr = Files.createTempFile("maven-jlink-", ".err");
+            Process process = new ProcessBuilder(command)
+                    .redirectOutput(stdout.toFile())
+                    .redirectError(stderr.toFile())
+                    .start();
+            int exitCode;
+            try {
+                process.getOutputStream().close();
+                exitCode = process.waitFor();
+            } finally {
+                if (process.isAlive()) {
+                    process.destroyForcibly().waitFor();
+                }
+            }
 
-            String output = out.getOutput().trim();
-            output = output.isEmpty() ? null : '\n' + output;
-
+            Charset charset = Charset.defaultCharset();
+            String errors = Files.readString(stderr, charset);
             if (exitCode != 0) {
-
-                if (output != null && !output.isEmpty()) {
-                    // Reconsider to use WARN / ERROR ?
-                    //  getLog().error( output );
-                    for (String outputLine : output.split("\n")) {
-                        getLog().error(outputLine);
-                    }
-                }
-
-                StringBuilder msg = new StringBuilder("\nExit code: ");
-                msg.append(exitCode);
-                if (!err.getOutput().trim().isEmpty()) {
-                    msg.append(" - ").append(err.getOutput());
-                }
-                msg.append('\n');
-                msg.append("Command line was: ").append(cmd).append('\n').append('\n');
-
-                throw new MojoExecutionException(msg.toString());
+                Files.readAllLines(stdout, charset).forEach(getLog()::error);
+                throw new MojoExecutionException("\nExit code: " + exitCode + (errors.isBlank() ? "" : " - " + errors)
+                        + "\nCommand line was: " + command + "\n");
             }
-
-            if (output != null && !output.isEmpty()) {
-                // getLog().info( output );
-                for (String outputLine : output.split("\n")) {
-                    getLog().info(outputLine);
-                }
-            }
-
+            Files.readAllLines(stdout, charset).forEach(getLog()::info);
+            errors.lines().forEach(getLog()::warn);
             return exitCode;
-        } catch (CommandLineException e) {
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new MojoExecutionException("Interrupted while executing jlink", e);
+        } catch (IOException e) {
             throw new MojoExecutionException("Unable to execute jlink command: " + e.getMessage(), e);
+        } finally {
+            deleteOutput(stdout);
+            deleteOutput(stderr);
+        }
+    }
+
+    private void deleteOutput(Path output) {
+        if (output != null) {
+            try {
+                Files.deleteIfExists(output);
+            } catch (IOException e) {
+                getLog().warn("Could not delete jlink output " + output, e);
+            }
         }
     }
 
